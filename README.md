@@ -1,140 +1,72 @@
-# Student Performance Score Prediction
+# Student Performance Prediction
 
-End-to-end regression pipeline that predicts a student's final exam score from study habits, behavioural factors, and prior academic performance.
+**Eight regression models that predict a student's exam score. The simplest one, linear regression, came out best.**
 
-**Best model:** Tuned Gradient Boosting — RMSE 4.985 · MAE 3.96 · R² 0.884
-
----
-
-## Problem Statement
-
-Can we predict a student's exam score *before* the exam using measurable inputs — study hours, sleep, attendance, anxiety, and prior grades?
-
-If yes, a school can identify at-risk students early, flag students whose effort doesn't match their potential, and give advisors a data-driven priority list.
-
----
-
-## Dataset
-
-1,000 students · 17 columns · no missing values
-
-| Feature | Type | Description |
-|---|---|---|
-| `previous_score` | Numeric | Prior exam result — strongest predictor (~50% RF importance) |
-| `study_hours_per_day` | Numeric | Average daily study time |
-| `attendance_rate` | Numeric | % of classes attended |
-| `sleep_hours_per_night` | Numeric | Average sleep |
-| `motivation_level` | Categorical | Low / Medium / High |
-| `stress_level` | Categorical | Low / Medium / High |
-| `parental_support` | Categorical | None / Low / Medium / High |
-| `extracurricular_activities` | Binary | Yes / No |
-| `final_score` | **Target** | Continuous, range 37–100 |
-
-> `grade`, `pass_fail`, and `student_id` were dropped before training — `grade` and `pass_fail` are derived directly from `final_score` (data leakage).
-
----
-
-## Pipeline
-
-```
-Raw CSV → EDA (3 findings) → ColumnTransformer → 8 Models → CV Stability Check → Tuning → Final Model → Residual Diagnostics → Failure Pattern Analysis
-```
-
-**EDA** — Three findings that shaped all modelling decisions:
-1. Target is roughly normal but right-truncated at 100 (ceiling effect → unavoidable boundary errors)
-2. `previous_score` dominates (~50% feature importance) — the model is largely a sophisticated adjustment of prior grades
-3. High motivation + high anxiety students are systematically harder to predict
-
-**Baseline** — Linear Regression (R² 0.893) and Decision Tree (R² 0.817). LR is surprisingly competitive, signalling mostly linear relationships.
-
-**Ensembles** — Random Forest (bagging, R² 0.880) and Gradient Boosting (boosting, R² 0.877). PCA tested at k=8 components → rejected, no improvement.
-
-**Hyperparameter tuning** — GridSearchCV on RF, RandomizedSearchCV on GB (100 iterations). GB improved from 0.877 → 0.884.
-
-**Model selection** — based on 3 criteria simultaneously, not just headline R²:
-
-| Model | Test R² | 5-fold CV R² | CV Std |
-|---|---|---|---|
-| Linear Regression | 0.893 | 0.891 | 0.008 |
-| Random Forest | 0.880 | 0.877 | 0.011 |
-| Gradient Boosting | 0.877 | 0.874 | 0.009 |
-| Tuned RF | 0.882 | 0.879 | 0.010 |
-| **Tuned GB ✅** | **0.884** | **0.881** | **0.008** |
-
----
+Course project, Astana IT University · 1,000 students, synthetic data
 
 ## Results
 
-| Model | RMSE | MAE | R² |
-|---|---|---|---|
-| Linear Regression (baseline) | 4.78 | 3.79 | 0.893 |
-| Decision Tree | 6.27 | 4.96 | 0.817 |
-| Random Forest | 5.06 | 4.03 | 0.880 |
-| Gradient Boosting | 5.14 | 4.13 | 0.877 |
-| Tuned Random Forest | 5.03 | 3.99 | 0.882 |
-| **Tuned Gradient Boosting ✅** | **4.98** | **3.96** | **0.884** |
+The test set is 300 students. Cross-validation uses 5 folds. RMSE and MAE are in exam points.
 
-- Mean residual ≈ 0 (unbiased on average)
-- 68% of predictions within ±5 points
-- 91% of predictions within ±10 points
+| Model | RMSE | MAE | Test R² | CV R² |
+|---|---|---|---|---|
+| **Linear Regression** | **4.78** | **3.79** | **0.893** | **0.879 ± 0.010** |
+| Linear Regression + PCA (8) | 4.84 | 3.84 | 0.891 | not run |
+| Tuned Gradient Boosting | 4.98 | 3.96 | 0.884 | 0.865 ± 0.014 |
+| Tuned Random Forest | 5.03 | 3.99 | 0.882 | 0.860 ± 0.016 |
+| Random Forest | 5.06 | 4.03 | 0.880 | 0.858 ± 0.017 |
+| Gradient Boosting + PCA (8) | 5.11 | 4.08 | 0.878 | not run |
+| Gradient Boosting | 5.14 | 4.13 | 0.877 | 0.859 ± 0.012 |
+| Decision Tree | 6.27 | 4.96 | 0.817 | 0.785 ± 0.031 |
 
----
+Linear regression has the lowest error on the test set, the highest cross-validation score and the smallest spread between folds. It is also the easiest to explain, so it is the model I would use.
 
-## Error Analysis — 4 Failure Patterns
+## What I changed my mind about
 
-The 15 worst predictions were pulled and diagnosed individually — not just reported as outliers.
+The course version chose tuned gradient boosting, on the assumption that a linear model would fail on very low and very high scores. I later tested that assumption, and it was wrong:
 
-| Pattern | Description | Root cause |
+| Students in the test set | Linear Regression, RMSE | Tuned Gradient Boosting, RMSE |
 |---|---|---|
-| A | High motivation + high anxiety → model over-predicts | Interaction not explicitly engineered |
-| B | Scores near 100 ceiling → model under-predicts | Censored target — structural |
-| C | Low motivation + unexpectedly high score → model under-predicts | Outlier behavior with no training signal |
-| D | Scores near 37 floor → model over-predicts | Same boundary problem as pattern B |
+| Below 50 points (24) | **6.17** | 7.53 |
+| Above 95 points (16) | **5.64** | 6.64 |
 
-13 of 15 worst predictions sit in sparse tail regions — consistent with the small dataset (700 training points).
+The groups are small, but linear regression is better in both. `python check_extremes.py` repeats this check.
 
----
+**Lesson:** tuning improved gradient boosting from R² 0.877 to 0.884 and still did not reach the baseline. Relationships in this data are mostly linear, so a more complex model had little to add.
 
-## Key Technical Decisions
+## Approach
 
-- Dropped `grade` and `pass_fail` before training — both are derived from `final_score` (data leakage)
-- `ColumnTransformer` pipeline: median imputer + StandardScaler for numerics, OneHotEncoder for categoricals
-- Model selection on 3 criteria simultaneously: test RMSE, 5-fold CV R², and CV stability (std)
-- Final model chosen for generalization + stability balance, not just headline metric
+1. **Leakage check.** `grade` and `pass_fail` are calculated from the final score, so they were removed before training.
+2. **Data analysis.** The previous score has a correlation of 0.84 with the final score. Scores are capped at 100.
+3. **Preparation.** 16 features after one-hot encoding, 70/30 split, fixed random seed. Scaling is used only for PCA.
+4. **Models.** Linear regression and a decision tree as baselines, then random forest, gradient boosting and two PCA variants.
+5. **Tuning.** Grid search for random forest (36 combinations) and random search for gradient boosting (40 combinations).
+6. **Error analysis.** Residual plots and a review of the 15 worst predictions.
 
----
+## Where predictions fail
+
+The notebook reviews the 15 largest errors of tuned gradient boosting. They fall into four groups:
+
+| Pattern | What happens |
+|---|---|
+| High motivation, very low anxiety | The real score is higher than predicted |
+| Real score of 100 | The prediction is too low because the scale is capped |
+| Low motivation, high anxiety | The real score is lower than predicted |
+| Very low scores | The prediction is pulled towards the average |
 
 ## Limitations
 
-- Synthetic dataset (n=1,000) — not real-world data
-- `previous_score` accounts for ~50% of feature importance — not applicable to new students with no prior record
-- Ceiling/floor effects at score boundaries are structural and cannot be fixed by tuning
-
----
-
-## Future Work
-
-| Idea | Expected impact |
-|---|---|
-| SHAP values | Per-student explainability, directly links to failure patterns |
-| XGBoost / LightGBM | Better tail extrapolation with monotonic constraints |
-| Quantile regression | Honest prediction intervals instead of point estimates |
-| Explicit `motivation × anxiety` interaction feature | Directly addresses Patterns A and C |
-| Stratified split by score decile | Ensures tails are represented fairly in test set |
-
----
-
-## Stack
-
-Python 3.10 · scikit-learn · pandas · NumPy · Matplotlib · SciPy
-
----
+- The data is synthetic, so the results do not describe real students.
+- The model depends heavily on previous scores and does not suit new students without a record.
+- Cross-validation of the tuned models used parameters found on part of the same data, so their scores may be slightly optimistic. They still did not beat linear regression.
 
 ## Run it
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/student-performance-ml
+git clone https://github.com/Tarlan2006/student-performance-ml
 cd student-performance-ml
 pip install -r requirements.txt
 jupyter notebook student_performance_prediction.ipynb
 ```
+
+Python, scikit-learn, pandas, NumPy, Matplotlib, SciPy
